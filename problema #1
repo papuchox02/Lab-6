@@ -1,0 +1,371 @@
+
+# ==========================================================
+# TALLER PRACTICO DE METODOS NUMERICOS
+# PROBLEMA 1 - MINIMIZACION DE COSTOS
+# INCISOS A, B Y C
+# ==========================================================
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.optimize import linprog
+from pathlib import Path
+
+# 1. CARPETA Y REPORTE
+carpeta = Path("resultados_problema1")
+carpeta.mkdir(exist_ok=True)
+
+reporte = []
+
+def mostrar(texto=""):
+    texto = str(texto)
+    print(texto)
+    reporte.append(texto)
+
+def pregunta(codigo, enunciado):
+    mostrar("\n" + "=" * 65)
+    mostrar(f"PREGUNTA {codigo}: {enunciado}")
+    mostrar("=" * 65)
+
+def guardar_tabla(tabla, nombre):
+    tabla.to_csv(carpeta / nombre, index=False)
+
+# 2. DATOS ORIGINALES
+# Minimizar Z = 12*x1 + 27*x2
+# x1 + x2 >= 30
+# x1 + x2 <= 20
+# x1, x2 >= 0
+
+c = np.array([12.0, 27.0])
+produccion_minima = 30.0
+capacidad_original = 20.0
+
+def resolver(capacidad=None):
+    A = [[-1, -1]]
+    b = [-produccion_minima]
+
+    if capacidad is not None:
+        A.append([1, 1])
+        b.append(capacidad)
+
+    return linprog(
+        c,
+        A_ub=A,
+        b_ub=b,
+        bounds=[(0, None), (0, None)],
+        method="highs"
+    )
+
+mostrar("PROBLEMA 1 - MINIMIZACION DE COSTOS")
+mostrar("Objetivo: minimizar Z = 12*x1 + 27*x2")
+
+# ==========================================================
+# INCISO A - INF ACTIBILIDAD
+# ==========================================================
+
+pregunta(
+    "1-a",
+    "Graficar ambos semiplanos y demostrar "
+    "que la region factible es vacia."
+)
+
+original = resolver(capacidad_original)
+
+tabla_a = pd.DataFrame([
+    ["Produccion minima", "x1 + x2 >= 30"],
+    ["Capacidad maxima", "x1 + x2 <= 20"],
+    ["No negatividad", "x1 >= 0, x2 >= 0"]
+], columns=["Restriccion", "Expresion"])
+
+mostrar("\nTABLA DE RESTRICCIONES:")
+mostrar(tabla_a.to_string(index=False))
+guardar_tabla(tabla_a, "A_restricciones.csv")
+
+mostrar(f"\nSolucion factible: {original.success}")
+mostrar(f"Estado del solucionador: {original.message}")
+
+mostrar("\nDEMOSTRACION ALGEBRAICA:")
+mostrar("Se exige simultaneamente:")
+mostrar("x1 + x2 >= 30")
+mostrar("x1 + x2 <= 20")
+mostrar("Esto implicaria 30 <= 20, lo cual es falso.")
+mostrar("Por tanto, la interseccion es vacia.")
+
+mostrar("\nRESPUESTA:")
+mostrar("El modelo es infactible y no tiene costo optimo.")
+
+# GRAFICA A
+x = np.linspace(0, 50, 400)
+y = np.linspace(0, 50, 400)
+X, Y = np.meshgrid(x, y)
+
+fig, ax = plt.subplots(figsize=(9, 7))
+
+ax.contourf(
+    X, Y, (X + Y >= 30).astype(int),
+    levels=[0.5, 1.5],
+    colors=["lightskyblue"],
+    alpha=0.4
+)
+
+ax.contourf(
+    X, Y, (X + Y <= 20).astype(int),
+    levels=[0.5, 1.5],
+    colors=["orange"],
+    alpha=0.5
+)
+
+ax.plot(x, 30 - x, label="x1 + x2 = 30")
+ax.plot(x, 20 - x, label="x1 + x2 = 20")
+
+ax.text(
+    20, 43, "Produccion minima",
+    fontsize=10, ha="center"
+)
+ax.text(
+    7, 5, "Capacidad maxima",
+    fontsize=10, ha="center"
+)
+
+ax.set_title("Inciso A - Region factible vacia")
+ax.set_xlabel("Produccion x1")
+ax.set_ylabel("Produccion x2")
+ax.set_xlim(0, 50)
+ax.set_ylim(0, 50)
+ax.grid(alpha=0.3)
+ax.legend()
+
+plt.tight_layout()
+plt.savefig(carpeta / "01_inciso_A.png", dpi=300)
+plt.show()
+
+# ==========================================================
+# INCISO B - ELIMINAR RESTRICCION DE CAPACIDAD
+# ==========================================================
+
+pregunta(
+    "1-b",
+    "Analizar el modelo al eliminar "
+    "la restriccion de capacidad maxima."
+)
+
+relajado = resolver()
+
+if not relajado.success:
+    raise RuntimeError(relajado.message)
+
+x1_b, x2_b = relajado.x
+costo_b = relajado.fun
+
+mostrar("\nMODELO RELAJADO:")
+mostrar("Minimizar Z = 12*x1 + 27*x2")
+mostrar("Sujeto a x1 + x2 >= 30")
+mostrar("x1, x2 >= 0")
+
+mostrar("\nRESULTADOS:")
+mostrar(f"x1 optimo = {x1_b:.4f}")
+mostrar(f"x2 optimo = {x2_b:.4f}")
+mostrar(f"Costo minimo = {costo_b:.4f}")
+mostrar("Region factible: no acotada.")
+
+mostrar("\nINTERPRETACION:")
+mostrar(
+    "Aunque la region es no acotada, existe un "
+    "costo minimo finito porque ambos costos "
+    "unitarios son positivos."
+)
+mostrar(
+    "Conviene producir las 30 unidades "
+    "de x1 porque su costo unitario es menor."
+)
+
+tabla_b = pd.DataFrame([{
+    "x1 optimo": x1_b,
+    "x2 optimo": x2_b,
+    "Costo minimo": costo_b,
+    "Region": "No acotada",
+    "Solucion": "Factible y optima"
+}])
+
+guardar_tabla(tabla_b, "B_resultados.csv")
+
+# GRAFICA B
+fig, ax = plt.subplots(figsize=(9, 7))
+
+ax.contourf(
+    X, Y, (X + Y >= 30).astype(int),
+    levels=[0.5, 1.5],
+    colors=["lightgreen"],
+    alpha=0.5
+)
+
+ax.plot(x, 30-x, label="x1 + x2 = 30")
+ax.plot(
+    x, (costo_b - 12*x)/27,
+    "r--", label=f"Z = {costo_b:.0f}"
+)
+ax.scatter(
+    [x1_b], [x2_b],
+    color="red", s=90, zorder=5,
+    label="Solucion optima"
+)
+
+ax.set_title("Inciso B - Region no acotada")
+ax.set_xlabel("Produccion x1")
+ax.set_ylabel("Produccion x2")
+ax.set_xlim(0, 50)
+ax.set_ylim(0, 50)
+ax.grid(alpha=0.3)
+ax.legend()
+
+plt.tight_layout()
+plt.savefig(carpeta / "02_inciso_B.png", dpi=300)
+plt.show()
+
+# ==========================================================
+# INCISO C - SENSIBILIDAD Y REFORMULACION
+# ==========================================================
+
+pregunta(
+    "1-c",
+    "Modificar minimamente la capacidad y "
+    "calcular el costo minimo."
+)
+
+capacidad_nueva = produccion_minima
+incremento = capacidad_nueva - capacidad_original
+porcentaje = 100 * incremento / capacidad_original
+
+reformulado = resolver(capacidad_nueva)
+
+if not reformulado.success:
+    raise RuntimeError(reformulado.message)
+
+mostrar("\nMODIFICACION:")
+mostrar(f"Capacidad original = {capacidad_original}")
+mostrar(f"Capacidad reformulada = {capacidad_nueva}")
+mostrar(f"Incremento minimo = {incremento}")
+mostrar(f"Incremento porcentual = {porcentaje:.2f}%")
+
+mostrar("\nSOLUCION OPTIMA:")
+mostrar(f"x1 = {reformulado.x[0]:.4f}")
+mostrar(f"x2 = {reformulado.x[1]:.4f}")
+mostrar(f"Costo minimo = {reformulado.fun:.4f}")
+
+mostrar("\nINTERPRETACION:")
+mostrar(
+    "La capacidad debe aumentar al menos "
+    "10 unidades para cumplir la produccion minima."
+)
+mostrar(
+    "Con capacidad 30, la region factible es "
+    "el segmento entre (30,0) y (0,30)."
+)
+
+# Analisis de sensibilidad
+capacidades = np.arange(15, 51, 1)
+filas = []
+
+for capacidad in capacidades:
+    r = resolver(float(capacidad))
+
+    filas.append({
+        "Capacidad": capacidad,
+        "Factible": "Si" if r.success else "No",
+        "x1": r.x[0] if r.success else np.nan,
+        "x2": r.x[1] if r.success else np.nan,
+        "Costo minimo": r.fun if r.success else np.nan
+    })
+
+tabla_c = pd.DataFrame(filas)
+
+mostrar("\nTABLA DE SENSIBILIDAD:")
+mostrar(tabla_c.to_string(index=False))
+guardar_tabla(tabla_c, "C_sensibilidad.csv")
+
+# GRAFICA C - REGION REFORMULADA
+fig, ax = plt.subplots(figsize=(9, 7))
+
+ax.plot(
+    [0, 30], [30, 0],
+    color="green", linewidth=5,
+    label="Region factible"
+)
+
+ax.scatter(
+    [30], [0], color="red",
+    s=100, zorder=5,
+    label="Costo minimo"
+)
+
+ax.annotate(
+    "(30, 0), Z = 360",
+    (30, 0),
+    xytext=(10, 15),
+    textcoords="offset points"
+)
+
+ax.set_title("Inciso C - Capacidad reformulada")
+ax.set_xlabel("Produccion x1")
+ax.set_ylabel("Produccion x2")
+ax.set_xlim(0, 45)
+ax.set_ylim(0, 45)
+ax.grid(alpha=0.3)
+ax.legend()
+
+plt.tight_layout()
+plt.savefig(carpeta / "03_inciso_C.png", dpi=300)
+plt.show()
+
+# GRAFICA DE SENSIBILIDAD
+fig, ax = plt.subplots(figsize=(9, 6))
+
+validos = tabla_c.dropna(subset=["Costo minimo"])
+
+ax.plot(
+    validos["Capacidad"],
+    validos["Costo minimo"],
+    "o-", label="Costo minimo factible"
+)
+
+ax.axvline(
+    30, color="red", linestyle="--",
+    label="Capacidad minima = 30"
+)
+
+ax.set_title("Sensibilidad del costo a la capacidad")
+ax.set_xlabel("Capacidad maxima")
+ax.set_ylabel("Costo minimo")
+ax.grid(alpha=0.3)
+ax.legend()
+
+plt.tight_layout()
+plt.savefig(carpeta / "04_sensibilidad.png", dpi=300)
+plt.show()
+
+# ==========================================================
+# RESUMEN GENERAL
+# ==========================================================
+
+tabla_resumen = pd.DataFrame([
+    ["A", "Infactible", np.nan, np.nan, np.nan],
+    ["B", "Optimo no acotado", x1_b, x2_b, costo_b],
+    ["C", "Optimo reformulado",
+     reformulado.x[0], reformulado.x[1], reformulado.fun]
+], columns=[
+    "Inciso", "Resultado", "x1", "x2", "Costo"
+])
+
+mostrar("\n=== TABLA RESUMEN ===")
+mostrar(tabla_resumen.to_string(index=False))
+
+guardar_tabla(tabla_resumen, "resumen_general.csv")
+
+with open(
+    carpeta / "preguntas_y_respuestas.txt",
+    "w", encoding="utf-8"
+) as archivo:
+    archivo.write("\n".join(reporte))
+
+mostrar("\nPROBLEMA 1 COMPLETADO")
+mostrar(f"Archivos guardados en: {carpeta.resolve()}")
