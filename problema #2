@@ -1,0 +1,452 @@
+
+# ==========================================================
+# TALLER PRACTICO DE METODOS NUMERICOS
+# PROBLEMA 2 - PRODUCCION AUTOMOTRIZ
+# INCISOS A, B Y C
+# ==========================================================
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.optimize import linprog
+from pathlib import Path
+from itertools import combinations
+
+# 1. CARPETA Y REPORTE
+carpeta = Path("resultados_problema2")
+carpeta.mkdir(exist_ok=True)
+
+reporte = []
+
+def mostrar(texto=""):
+    texto = str(texto)
+    print(texto)
+    reporte.append(texto)
+
+def pregunta(codigo, enunciado):
+    mostrar("\n" + "=" * 65)
+    mostrar(f"PREGUNTA {codigo}: {enunciado}")
+    mostrar("=" * 65)
+
+def guardar_tabla(tabla, nombre):
+    tabla.to_csv(carpeta / nombre, index=False)
+
+# 2. DATOS DEL PROBLEMA
+# x1 = automoviles de lujo
+# x2 = automoviles estandar
+
+utilidad_lujo = 100000.0
+utilidad_estandar = 65000.0
+
+horas_armado = 1000.0
+horas_equipamiento = 400.0
+demanda_estandar = 100.0
+
+# Coeficientes de las restricciones
+# 20*x1 + 10*x2 <= horas_armado
+# 2*x1 + x2 <= horas_equipamiento
+# x2 <= 100
+A = np.array([
+    [20, 10],
+    [2, 1],
+    [0, 1]
+], dtype=float)
+
+def resolver(horas=1000, c1=100000):
+    b = np.array([
+        horas,
+        horas_equipamiento,
+        demanda_estandar
+    ])
+
+    return linprog(
+        [-c1, -utilidad_estandar],
+        A_ub=A,
+        b_ub=b,
+        bounds=[(0, None), (0, None)],
+        method="highs"
+    )
+
+def calcular_vertices(horas):
+    # Rectas de restricciones y ejes coordenados
+    rectas = [
+        ([20, 10], horas),
+        ([2, 1], horas_equipamiento),
+        ([0, 1], demanda_estandar),
+        ([1, 0], 0),
+        ([0, 1], 0)
+    ]
+
+    puntos = []
+
+    for (a1, b1), (a2, b2) in combinations(rectas, 2):
+        matriz = np.array([a1, a2], dtype=float)
+        vector = np.array([b1, b2], dtype=float)
+
+        if abs(np.linalg.det(matriz)) < 1e-12:
+            continue
+
+        punto = np.linalg.solve(matriz, vector)
+        x1, x2 = punto
+
+        factible = (
+            x1 >= -1e-8 and
+            x2 >= -1e-8 and
+            20*x1 + 10*x2 <= horas + 1e-8 and
+            2*x1 + x2 <= horas_equipamiento + 1e-8 and
+            x2 <= demanda_estandar + 1e-8
+        )
+
+        if factible:
+            punto = np.maximum(punto, 0)
+
+            if not any(
+                np.allclose(punto, p)
+                for p in puntos
+            ):
+                puntos.append(punto)
+
+    return sorted(
+        puntos,
+        key=lambda p: (p[0], p[1])
+    )
+
+mostrar("PROBLEMA 2 - PRODUCCION AUTOMOTRIZ")
+
+# ==========================================================
+# INCISO A - MODELO MATEMATICO Y REDUNDANCIA
+# ==========================================================
+
+pregunta(
+    "2-a",
+    "Construir el modelo matematico e identificar "
+    "las restricciones redundantes."
+)
+
+mostrar("\nVARIABLES:")
+mostrar("x1 = numero de automoviles de lujo")
+mostrar("x2 = numero de automoviles estandar")
+
+mostrar("\nFUNCION OBJETIVO:")
+mostrar("Maximizar Z = 100000*x1 + 65000*x2")
+
+mostrar("\nRESTRICCIONES:")
+mostrar("20*x1 + 10*x2 <= 1000  (armado)")
+mostrar("2*x1 + x2 <= 400      (equipamiento)")
+mostrar("x2 <= 100             (demanda)")
+mostrar("x1, x2 >= 0")
+
+tabla_a = pd.DataFrame([
+    ["Armado", 20, 10, 1000],
+    ["Equipamiento", 2, 1, 400],
+    ["Demanda estandar", 0, 1, 100]
+], columns=[
+    "Restriccion", "Coef x1", "Coef x2", "Limite"
+])
+
+mostrar("\nTABLA DEL MODELO:")
+mostrar(tabla_a.to_string(index=False))
+guardar_tabla(tabla_a, "A_modelo.csv")
+
+mostrar("\nANALISIS DE REDUNDANCIA:")
+mostrar(
+    "La restriccion de armado equivale a "
+    "2*x1 + x2 <= 100."
+)
+mostrar(
+    "Por tanto, la restriccion de equipamiento "
+    "(2*x1 + x2 <= 400) es redundante."
+)
+mostrar(
+    "La demanda x2 <= 100 tambien es redundante "
+    "para las 1000 horas originales."
+)
+
+# ==========================================================
+# INCISO B - VERTICES Y UTILIDAD MAXIMA
+# ==========================================================
+
+pregunta(
+    "2-b",
+    "Calcular los vertices de la region factible "
+    "y evaluar la funcion objetivo."
+)
+
+vertices = calcular_vertices(horas_armado)
+filas = []
+
+for i, p in enumerate(vertices, start=1):
+    x1, x2 = p
+    ganancia = utilidad_lujo*x1 + utilidad_estandar*x2
+
+    filas.append({
+        "Vertice": f"P{i}",
+        "Autos lujo": x1,
+        "Autos estandar": x2,
+        "Utilidad ($)": ganancia
+    })
+
+tabla_b = pd.DataFrame(filas)
+guardar_tabla(tabla_b, "B_vertices.csv")
+
+mostrar("\nTABLA DE VERTICES:")
+mostrar(tabla_b.to_string(index=False))
+
+resultado = resolver()
+
+if not resultado.success:
+    raise RuntimeError(resultado.message)
+
+optimo = resultado.x
+utilidad_maxima = -resultado.fun
+
+mostrar("\nSOLUCION OPTIMA:")
+mostrar(f"Autos de lujo: {optimo[0]:.2f}")
+mostrar(f"Autos estandar: {optimo[1]:.2f}")
+mostrar(f"Utilidad maxima: ${utilidad_maxima:,.2f}")
+
+mostrar("\nINTERPRETACION:")
+mostrar(
+    "La empresa maximiza su utilidad fabricando "
+    "100 autos estandar y 0 autos de lujo."
+)
+mostrar(
+    "El recurso limitante es el tiempo de armado."
+)
+
+# GRAFICA B - REGION FACTIBLE
+def graficar_region(horas, puntos, solucion, archivo, titulo):
+    x = np.linspace(0, 70, 350)
+    y = np.linspace(0, 130, 350)
+    X, Y = np.meshgrid(x, y)
+
+    region = (
+        (20*X + 10*Y <= horas) &
+        (2*X + Y <= horas_equipamiento) &
+        (Y <= demanda_estandar)
+    )
+
+    fig, ax = plt.subplots(figsize=(10, 7))
+
+    ax.contourf(
+        X, Y, region.astype(int),
+        levels=[0.5, 1.5],
+        colors=["lightgreen"], alpha=0.5
+    )
+
+    ax.plot(x, horas/10 - 2*x, label="Armado")
+    ax.plot(
+        x, 400 - 2*x, "--",
+        label="Equipamiento"
+    )
+    ax.axhline(
+        100, color="orange",
+        linestyle=":", label="Demanda estandar"
+    )
+
+    for p in puntos:
+        ax.scatter(p[0], p[1], color="black")
+        ax.annotate(
+            f"({p[0]:.0f}, {p[1]:.0f})",
+            p, xytext=(5, 5),
+            textcoords="offset points"
+        )
+
+    ax.scatter(
+        solucion[0], solucion[1],
+        color="red", marker="*",
+        s=250, label="Solucion optima"
+    )
+
+    ax.set_title(titulo)
+    ax.set_xlabel("Automoviles de lujo")
+    ax.set_ylabel("Automoviles estandar")
+    ax.set_xlim(0, 70)
+    ax.set_ylim(0, 130)
+    ax.legend()
+    ax.grid(alpha=0.3)
+
+    plt.tight_layout()
+    plt.savefig(carpeta / archivo, dpi=300)
+    plt.show()
+
+graficar_region(
+    horas_armado,
+    vertices,
+    optimo,
+    "01_region_original.png",
+    "Inciso B - Region factible original"
+)
+
+# ==========================================================
+# INCISO C - ANALISIS DE SENSIBILIDAD
+# ==========================================================
+
+pregunta(
+    "2-c",
+    "Determinar el rango permisible de la utilidad "
+    "del auto de lujo y analizar un aumento "
+    "del 20% en horas de armado."
+)
+
+# Utilidad por hora de armado
+rendimiento_estandar = utilidad_estandar / 10
+limite_c1 = rendimiento_estandar * 20
+
+mostrar("\nSENSIBILIDAD DE c1:")
+mostrar(f"Utilidad estandar por hora: ${rendimiento_estandar:,.2f}")
+mostrar(f"Valor limite de c1: ${limite_c1:,.2f}")
+mostrar("Para c1 < 130000: producir solo estandar.")
+mostrar("Para c1 = 130000: existen optimos multiples.")
+mostrar("Para c1 > 130000: producir solo lujo.")
+
+# Tabla de sensibilidad del beneficio
+valores_c1 = [
+    50000, 80000, 100000,
+    120000, 129000, 130000,
+    131000, 140000, 160000
+]
+
+filas_c1 = []
+
+for c1 in valores_c1:
+    r = resolver(c1=c1)
+
+    filas_c1.append({
+        "Utilidad lujo ($)": c1,
+        "Autos lujo": r.x[0],
+        "Autos estandar": r.x[1],
+        "Utilidad maxima ($)": -r.fun
+    })
+
+tabla_c1 = pd.DataFrame(filas_c1)
+guardar_tabla(tabla_c1, "C_sensibilidad_utilidad.csv")
+
+mostrar("\nTABLA SENSIBILIDAD c1:")
+mostrar(tabla_c1.to_string(index=False))
+mostrar(
+    "Nota: en c1 = 130000 la solucion mostrada "
+    "es solo una de las soluciones optimas."
+)
+
+# Aumento del 20% en las horas de armado
+horas_nuevas = horas_armado * 1.20
+resultado_nuevo = resolver(horas=horas_nuevas)
+
+if not resultado_nuevo.success:
+    raise RuntimeError(resultado_nuevo.message)
+
+vertices_nuevos = calcular_vertices(horas_nuevas)
+utilidad_nueva = -resultado_nuevo.fun
+aumento_utilidad = utilidad_nueva - utilidad_maxima
+
+mostrar("\nAUMENTO DEL 20% EN HORAS:")
+mostrar(f"Horas originales: {horas_armado}")
+mostrar(f"Horas nuevas: {horas_nuevas}")
+mostrar(f"Autos lujo: {resultado_nuevo.x[0]:.2f}")
+mostrar(f"Autos estandar: {resultado_nuevo.x[1]:.2f}")
+mostrar(f"Utilidad nueva: ${utilidad_nueva:,.2f}")
+mostrar(f"Aumento de utilidad: ${aumento_utilidad:,.2f}")
+
+tabla_horas = pd.DataFrame([
+    {
+        "Escenario": "Original",
+        "Horas": horas_armado,
+        "Lujo": optimo[0],
+        "Estandar": optimo[1],
+        "Utilidad": utilidad_maxima
+    },
+    {
+        "Escenario": "+20% armado",
+        "Horas": horas_nuevas,
+        "Lujo": resultado_nuevo.x[0],
+        "Estandar": resultado_nuevo.x[1],
+        "Utilidad": utilidad_nueva
+    }
+])
+
+guardar_tabla(tabla_horas, "C_aumento_horas.csv")
+mostrar("\nTABLA COMPARATIVA:")
+mostrar(tabla_horas.to_string(index=False))
+
+# GRAFICA C1 - NUEVA REGION FACTIBLE
+graficar_region(
+    horas_nuevas,
+    vertices_nuevos,
+    resultado_nuevo.x,
+    "02_region_aumento_horas.png",
+    "Inciso C - Aumento del 20% en armado"
+)
+
+# GRAFICA C2 - UTILIDAD VS c1
+valores = np.linspace(50000, 160000, 200)
+ganancias = []
+lujo_producido = []
+
+for valor in valores:
+    r = resolver(c1=valor)
+    ganancias.append(-r.fun)
+    lujo_producido.append(r.x[0])
+
+fig, ax = plt.subplots(figsize=(10, 6))
+ax.plot(valores, ganancias)
+
+ax.axvline(
+    limite_c1, color="red",
+    linestyle="--", label="Limite c1 = 130000"
+)
+
+ax.set_title("Sensibilidad de la utilidad del auto de lujo")
+ax.set_xlabel("Utilidad unitaria de lujo ($)")
+ax.set_ylabel("Utilidad total maxima ($)")
+ax.grid(alpha=0.3)
+ax.legend()
+
+plt.tight_layout()
+plt.savefig(
+    carpeta / "03_sensibilidad_utilidad.png",
+    dpi=300
+)
+plt.show()
+
+# GRAFICA C3 - PRODUCCION OPTIMA
+fig, ax = plt.subplots(figsize=(10, 6))
+ax.plot(valores, lujo_producido)
+
+ax.axvline(
+    limite_c1, color="red",
+    linestyle="--", label="Cambio de solucion optima"
+)
+
+ax.set_title("Produccion optima de autos de lujo")
+ax.set_xlabel("Utilidad unitaria de lujo ($)")
+ax.set_ylabel("Autos de lujo")
+ax.grid(alpha=0.3)
+ax.legend()
+
+plt.tight_layout()
+plt.savefig(
+    carpeta / "04_produccion_optima.png",
+    dpi=300
+)
+plt.show()
+
+# ==========================================================
+# RESUMEN Y EXPORTACION
+# ==========================================================
+
+mostrar("\n=== RESUMEN GENERAL ===")
+mostrar(f"Optimo original: {optimo}")
+mostrar(f"Utilidad original: ${utilidad_maxima:,.2f}")
+mostrar(f"Limite de c1: ${limite_c1:,.2f}")
+mostrar(f"Optimo con 20% mas horas: {resultado_nuevo.x}")
+mostrar(f"Utilidad nueva: ${utilidad_nueva:,.2f}")
+
+with open(
+    carpeta / "preguntas_y_respuestas.txt",
+    "w", encoding="utf-8"
+) as archivo:
+    archivo.write("\n".join(reporte))
+
+mostrar("\nPROBLEMA 2 COMPLETADO")
+mostrar(f"Archivos guardados en: {carpeta.resolve()}")
